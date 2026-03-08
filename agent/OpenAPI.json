@@ -1,0 +1,985 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "BC4 Procurement API",
+    "version": "1.2.0",
+    "description": "Azure Functions API for BC4 procurement planning: risk alerts, SKU metrics, warnings engine, seasonal demand buffers, supplier reliability, and PR workflow (create/list/approve/edit/delete)."
+  },
+  "servers": [
+    {
+      "url": "https://bc4-api-2026-hqage2d6e4d8aveu.southeastasia-01.azurewebsites.net"
+    }
+  ],
+  "tags": [
+    {
+      "name": "SKU",
+      "description": "SKU risk, metrics, and planning endpoints"
+    },
+    {
+      "name": "PR",
+      "description": "Purchase request workflow endpoints"
+    },
+    {
+      "name": "Suppliers",
+      "description": "Supplier scorecard endpoints"
+    }
+  ],
+  "paths": {
+    "/api/sku/alerts": {
+      "get": {
+        "tags": [
+          "SKU"
+        ],
+        "operationId": "getSkuAlerts",
+        "summary": "List risky SKUs based on stock lasting and failure rate thresholds",
+        "parameters": [
+          {
+            "name": "min_lasting",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 1.5
+            },
+            "description": "Minimum stock lasting (months) threshold for low coverage risk."
+          },
+          {
+            "name": "max_failure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 0.03
+            },
+            "description": "Maximum acceptable failure rate (0-1). Above this is high failure risk."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Risky SKU list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "min_lasting": {
+                      "type": "number"
+                    },
+                    "max_failure": {
+                      "type": "number"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SkuAlertItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/sku/{sku_id}/metrics": {
+      "get": {
+        "tags": [
+          "SKU"
+        ],
+        "operationId": "getSkuMetrics",
+        "summary": "Get detailed metrics for a specific SKU",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "SKU identifier, e.g., SKU0015"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SKU metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuMetrics"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU not found"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/sku/warnings": {
+      "get": {
+        "tags": [
+          "SKU"
+        ],
+        "operationId": "getSkuWarnings",
+        "summary": "Warnings engine: obsolete risk, slow mover, overstock, stockout risk, quality risk",
+        "parameters": [
+          {
+            "name": "obsolete_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 180
+            }
+          },
+          {
+            "name": "slow_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 60
+            }
+          },
+          {
+            "name": "min_lasting",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 1.5
+            }
+          },
+          {
+            "name": "max_failure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 0.03
+            }
+          },
+          {
+            "name": "overstock_months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 6
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Warnings list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SkuWarningItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/sku/{sku_id}/seasonal_plan": {
+      "get": {
+        "tags": [
+          "SKU"
+        ],
+        "operationId": "getSkuSeasonalPlan",
+        "summary": "Seasonal demand buffer plan for a SKU using promotions uplift",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "horizon_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 90
+            }
+          },
+          {
+            "name": "target_cover_months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float",
+              "default": 3
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Seasonal plan result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonalPlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU not found"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/suppliers/reliability": {
+      "get": {
+        "tags": [
+          "Suppliers"
+        ],
+        "operationId": "getSupplierReliability",
+        "summary": "Supplier reliability scorecard list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Supplier reliability list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupplierReliabilityItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/pr": {
+      "get": {
+        "tags": [
+          "PR"
+        ],
+        "operationId": "listPurchaseRequests",
+        "summary": "List purchase requests (PRs) with optional filters",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ]
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PR list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PurchaseRequest"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "PR"
+        ],
+        "operationId": "createPurchaseRequest",
+        "summary": "Create a purchase request (PR)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePurchaseRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PR created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/pr/{pr_id}": {
+      "patch": {
+        "tags": [
+          "PR"
+        ],
+        "operationId": "approveOrRejectPurchaseRequest",
+        "summary": "Approve or reject a PR (manager action)",
+        "parameters": [
+          {
+            "name": "pr_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "x-manager-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Manager key (MANAGER_KEY) for approve/reject."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRejectPurchaseRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PR updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "PR"
+        ],
+        "operationId": "deletePurchaseRequest",
+        "summary": "Delete a PENDING PR (requester action)",
+        "parameters": [
+          {
+            "name": "pr_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "x-requester-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Requester key (REQUESTER_KEY) for delete."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PR deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePurchaseRequestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not found or not pending"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/api/pr/{pr_id}/edit": {
+      "patch": {
+        "tags": [
+          "PR"
+        ],
+        "operationId": "editPurchaseRequest",
+        "summary": "Edit a PENDING PR (qty/reason only)",
+        "parameters": [
+          {
+            "name": "pr_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "x-requester-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Requester key (REQUESTER_KEY) for edit."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPurchaseRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PR updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not found or not pending"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SkuAlertItem": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "total_stock": {
+            "type": "number"
+          },
+          "ams_3m": {
+            "type": "number"
+          },
+          "stock_lasting_3m": {
+            "type": "number"
+          },
+          "failure_rate_12m": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sku_id"
+        ]
+      },
+      "SkuMetrics": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "sellable_on_hand": {
+            "type": "integer"
+          },
+          "excluded_on_hand": {
+            "type": "integer"
+          },
+          "incoming_in_transit": {
+            "type": "integer"
+          },
+          "total_stock": {
+            "type": "integer"
+          },
+          "ams_3m": {
+            "type": "number"
+          },
+          "ams_6m": {
+            "type": "number"
+          },
+          "stock_lasting_3m": {
+            "type": "number"
+          },
+          "stock_lasting_6m": {
+            "type": "number"
+          },
+          "failure_rate_12m": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sku_id"
+        ]
+      },
+      "SkuWarningItem": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "lifecycle_status": {
+            "type": "string"
+          },
+          "total_stock": {
+            "type": "integer"
+          },
+          "ams_3m": {
+            "type": "number"
+          },
+          "stock_lasting_3m": {
+            "type": "number"
+          },
+          "failure_rate_12m": {
+            "type": "number"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "last_sale_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "days_since_last_sale": {
+            "type": "integer"
+          },
+          "sales_30d": {
+            "type": "integer"
+          },
+          "sales_90d": {
+            "type": "integer"
+          },
+          "obsolete_risk": {
+            "type": "boolean"
+          },
+          "slow_mover": {
+            "type": "boolean"
+          },
+          "overstock": {
+            "type": "boolean"
+          },
+          "stockout_risk": {
+            "type": "boolean"
+          },
+          "quality_risk": {
+            "type": "boolean"
+          },
+          "recommended_action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku_id"
+        ]
+      },
+      "SeasonalPlan": {
+        "type": "object",
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "sku_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "ams_3m": {
+            "type": "number"
+          },
+          "total_stock": {
+            "type": "integer"
+          },
+          "incoming_in_transit": {
+            "type": "integer"
+          },
+          "uplift_factor": {
+            "type": "number"
+          },
+          "seasonal_ams_3m": {
+            "type": "number"
+          },
+          "target_demand_units": {
+            "type": "number"
+          },
+          "recommended_qty": {
+            "type": "number"
+          },
+          "matched_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionEvent"
+            }
+          }
+        },
+        "required": [
+          "sku_id",
+          "uplift_factor"
+        ]
+      },
+      "PromotionEvent": {
+        "type": "object",
+        "properties": {
+          "event_name": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "category_scope": {
+            "type": "string"
+          },
+          "uplift_multiplier": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "event_name",
+          "uplift_multiplier"
+        ]
+      },
+      "SupplierReliabilityItem": {
+        "type": "object",
+        "properties": {
+          "supplier_id": {
+            "type": "string"
+          },
+          "po_count": {
+            "type": "integer"
+          },
+          "open_po_count": {
+            "type": "integer"
+          },
+          "overdue_po_count": {
+            "type": "integer"
+          },
+          "overdue_rate": {
+            "type": "number"
+          },
+          "total_ordered_units": {
+            "type": "integer"
+          },
+          "total_received_units": {
+            "type": "integer"
+          },
+          "total_in_transit_units": {
+            "type": "integer"
+          },
+          "progress_rate": {
+            "type": "number"
+          },
+          "fill_rate": {
+            "type": "number"
+          },
+          "backlog_units": {
+            "type": "integer"
+          },
+          "avg_eta_lead_days": {
+            "type": "number"
+          },
+          "reliability_score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "supplier_id"
+        ]
+      },
+      "CreatePurchaseRequestInput": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string"
+          },
+          "recommended_qty": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku_id",
+          "recommended_qty"
+        ]
+      },
+      "EditPurchaseRequestInput": {
+        "type": "object",
+        "properties": {
+          "recommended_qty": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "description": "Edit fields for a PENDING PR. At least one of recommended_qty or reason should be provided."
+      },
+      "ApproveRejectPurchaseRequestInput": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "approver": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "DeletePurchaseRequestResponse": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "pr_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted",
+          "pr_id"
+        ]
+      },
+      "PurchaseRequest": {
+        "type": "object",
+        "properties": {
+          "pr_id": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sku_id": {
+            "type": "string"
+          },
+          "recommended_qty": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approver": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr_id",
+          "sku_id",
+          "recommended_qty",
+          "status"
+        ]
+      }
+    }
+  }
+}
